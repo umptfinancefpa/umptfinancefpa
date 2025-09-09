@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UMPT • Financial Performance Dashboard</title>
+  <meta name="description" content="UMPT internal dashboard to view financial performance by department." />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root{
+      --bg:#0f172a;--panel:#0b1220;--text:#e5e7eb;--muted:#94a3b8;--accent:#22c55e;--border:#1f2937;--bad:#ef4444;--good:#22c55e;--warn:#f59e0b
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:linear-gradient(180deg,var(--bg),#0a0f1d);color:var(--text);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+    header{position:sticky;top:0;background:rgba(15,23,42,.7);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);z-index:10}
+    .container{max-width:1200px;margin:0 auto;padding:18px}
+    h1{margin:0;font-size:22px}
+    .grid{display:grid;gap:14px}
+    .g-3{grid-template-columns:repeat(3,1fr)}
+    .g-2{grid-template-columns:repeat(2,1fr)}
+    @media (max-width:1000px){.g-3,.g-2{grid-template-columns:1fr}}
+    .card{background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.02));border:1px solid var(--border);border-radius:14px;padding:14px}
+    label{font-size:12px;color:var(--muted)}
+    select,input{width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:#0b1220;color:var(--text)}
+    .row{display:flex;gap:10px;flex-wrap:wrap}
+    .pill{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--border);padding:6px 10px;border-radius:999px;color:var(--muted);font-size:12px}
+    .kpi{display:flex;flex-direction:column;gap:8px}
+    .kpi h3{margin:0;font-size:14px;color:var(--muted)}
+    .kpi .val{font-size:22px;font-weight:700}
+    .kpi .delta{font-size:12px}
+    .legend{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px;border-bottom:1px solid var(--border);text-align:left}
+    th{color:var(--muted);font-weight:600}
+    tfoot td{font-weight:700}
+    .good{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+    .right{text-align:right}
+    .btn{display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:#062a12;font-weight:700;border-radius:12px;padding:10px 14px;border:0;cursor:pointer}
+    .btn.secondary{background:transparent;border:1px solid var(--border);color:var(--text)}
+    .muted{color:var(--muted)}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container row" style="justify-content:space-between;align-items:center">
+      <h1>UMPT • Financial Performance Dashboard</h1>
+      <span class="pill">Internal • FP&A</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Controls -->
+    <div class="card">
+      <div class="row">
+        <div style="flex:1;min-width:180px">
+          <label>Department</label>
+          <select id="dept">
+            <option value="ALL">All</option>
+          </select>
+        </div>
+        <div style="flex:1;min-width:180px">
+          <label>Period</label>
+          <select id="period">
+            <option value="YTD">Year-to-date</option>
+            <option value="MTD">Month-to-date</option>
+            <option value="QTD">Quarter-to-date</option>
+            <option value="ALL">All time</option>
+          </select>
+        </div>
+        <div style="flex:1;min-width:180px">
+          <label>Currency</label>
+          <select id="ccy">
+            <option value="UZS">UZS</option>
+            <option value="USD">USD</option>
+          </select>
+        </div>
+        <div style="flex:2;min-width:260px">
+          <label>Upload CSV (date,department,metric,value,target,unit)</label>
+          <input id="file" type="file" accept=".csv" />
+        </div>
+        <div style="display:flex;align-items:flex-end;gap:10px">
+          <button class="btn" id="download">Download current view (CSV)</button>
+          <button class="btn secondary" id="loadSample">Load sample data</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- KPIs -->
+    <div class="grid g-3">
+      <div class="card kpi"><h3>Revenue</h3><div class="val" id="rev">–</div><div class="delta" id="revDelta" ></div></div>
+      <div class="card kpi"><h3>Opex</h3><div class="val" id="opex">–</div><div class="delta" id="opexDelta"></div></div>
+      <div class="card kpi"><h3>Salary</h3><div class="val" id="salary">–</div><div class="delta" id="salaryDelta"></div></div>
+    </div>
+
+    <!-- Charts -->
+    <div class="grid g-2">
+      <div class="card"><canvas id="trend"></canvas></div>
+      <div class="card"><canvas id="byDept"></canvas></div>
+    </div>
+
+    <!-- Table -->
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h3 style="margin:6px 0">Detail by Department & Metric</h3>
+        <span class="muted" id="summary"></span>
+      </div>
+      <div style="overflow:auto">
+        <table id="tbl">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Department</th>
+              <th>Metric</th>
+              <th class="right">Value</th>
+              <th class="right">Target</th>
+              <th class="right">Variance</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+          <tfoot>
+            <tr>
+              <td colspan="3">Total</td>
+              <td class="right" id="tVal">–</td>
+              <td class="right" id="tTar">–</td>
+              <td class="right" id="tVar">–</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+
+    <p class="muted">Format: <code>date</code> (YYYY-MM-DD), <code>department</code>, <code>metric</code> (Revenue|Opex|Salary|Capex|CPU etc.), <code>value</code>, <code>target</code>, <code>unit</code> (UZS, USD, pcs, etc.). No commas in numbers (use dots for decimals).
+    </p>
+  </main>
+
+  <script>
+    // --- Utility helpers ---
+    const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+    const el = id => document.getElementById(id);
+
+    function parseCSV(text){
+      const lines = text.trim().split(/\r?\n/);
+      const out = [];
+      for(const line of lines){
+        // naïve CSV (no quoted commas); OK for internal FP&A extracts
+        const [date, department, metric, value, target, unit] = line.split(',');
+        if(!date || date.toLowerCase()==='date') continue;
+        out.push({
+          date: new Date(date.trim()),
+          department: (department||'').trim(),
+          metric: (metric||'').trim(),
+          value: Number((value||'0').trim()),
+          target: Number((target||'0').trim()),
+          unit: (unit||'UZS').trim()
+        });
+      }
+      return out;
+    }
+
+    function toCSV(rows){
+      const header = 'date,department,metric,value,target,unit';
+      const body = rows.map(r=>[
+        r.date.toISOString().slice(0,10), r.department, r.metric, r.value, r.target, r.unit
+      ].join(',')).join('\n');
+      return header+'\n'+body;
+    }
+
+    function groupBy(arr, key){
+      return arr.reduce((m, r)=>{ const k = key(r); (m[k]=m[k]||[]).push(r); return m; }, {});
+    }
+
+    // --- State ---
+    let RAW = [];
+    let CCY = 'UZS';
+
+    // Currency conversion hook (extend with your FX table)
+    function fx(value, unit){
+      if(unit===CCY) return value;
+      // Example fixed rate — replace with real monthly FX mapping if needed
+      const USDperUZS = 0.000079; // ~for demo only
+      if(unit==='UZS' && CCY==='USD') return value*USDperUZS;
+      if(unit==='USD' && CCY==='UZS') return value/USDperUZS;
+      return value; // other units passthrough
+    }
+
+    // Period filter
+    function inPeriod(d, mode){
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = now.getMonth();
+      if(mode==='ALL') return true;
+      if(mode==='YTD') return d.getFullYear()===y;
+      if(mode==='MTD') return d.getFullYear()===y && d.getMonth()===m;
+      if(mode==='QTD'){
+        const q = Math.floor(m/3);
+        return d.getFullYear()===y && Math.floor(d.getMonth()/3)===q;
+      }
+      return true;
+    }
+
+    // --- Rendering ---
+    let trendChart, deptChart;
+
+    function refresh(){
+      const dept = el('dept').value;
+      const period = el('period').value;
+      CCY = el('ccy').value;
+
+      const data = RAW.filter(r => (dept==='ALL' || r.department===dept) && inPeriod(r.date, period));
+
+      // KPIs
+      const sum = (metric) => data.filter(r=>r.metric===metric).reduce((a,b)=>a+fx(b.value,b.unit),0);
+      const tar = (metric) => data.filter(r=>r.metric===metric).reduce((a,b)=>a+fx(b.target,b.unit),0);
+      const rev = sum('Revenue');
+      const opex = sum('Opex');
+      const salary = sum('Salary');
+
+      el('rev').textContent = fmt.format(rev)+' '+CCY;
+      el('opex').textContent = fmt.format(opex)+' '+CCY;
+      el('salary').textContent = fmt.format(salary)+' '+CCY;
+
+      function setDelta(id, val, tgt){
+        const d = val - tgt; const cls = d>=0? 'good' : 'bad';
+        const sign = d>=0? '+' : '';
+        el(id).innerHTML = `<span class="${cls}">${sign}${fmt.format(d)} ${CCY} vs target</span>`;
+      }
+      setDelta('revDelta', rev, tar('Revenue'));
+      setDelta('opexDelta', tar('Opex')-opex, 0); // expense better when below target
+      setDelta('salaryDelta', tar('Salary')-salary, 0);
+
+      // Table
+      const tbody = el('tbl').querySelector('tbody');
+      tbody.innerHTML='';
+      let tVal=0, tTar=0;
+      data.forEach(r=>{
+        const v = fx(r.value,r.unit), t = fx(r.target,r.unit), variance = (r.metric==='Revenue')? v - t : t - v; // for costs: positive=good
+        tVal+=v; tTar+=t;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${r.date.toISOString().slice(0,10)}</td>
+          <td>${r.department}</td>
+          <td>${r.metric}</td>
+          <td class="right">${fmt.format(v)}</td>
+          <td class="right">${fmt.format(t)}</td>
+          <td class="right ${variance>=0?'good':'bad'}">${fmt.format(variance)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+      el('tVal').textContent = fmt.format(tVal);
+      el('tTar').textContent = fmt.format(tTar);
+      el('tVar').textContent = fmt.format(tVal - tTar);
+      el('summary').textContent = `${data.length} rows • ${dept==='ALL'?'All departments':dept} • ${period}`;
+
+      // Charts
+      const byDate = groupBy(data.filter(r=>['Revenue','Opex','Salary'].includes(r.metric)), r=> r.date.toISOString().slice(0,10));
+      const dates = Object.keys(byDate).sort();
+      const series = (metric)=> dates.map(d=> (byDate[d]||[]).filter(r=>r.metric===metric).reduce((a,b)=>a+fx(b.value,b.unit),0));
+
+      const trendCfg = {
+        type:'line',
+        data:{
+          labels:dates,
+          datasets:[
+            {label:'Revenue', data:series('Revenue'), tension:.2},
+            {label:'Opex', data:series('Opex'), tension:.2},
+            {label:'Salary', data:series('Salary'), tension:.2}
+          ]
+        },
+        options:{responsive:true, maintainAspectRatio:false, scales:{y:{ticks:{callback:v=>fmt.format(v)}}}}
+      };
+      const trendCtx = document.getElementById('trend').getContext('2d');
+      if(trendChart) trendChart.destroy();
+      trendChart = new Chart(trendCtx, trendCfg);
+
+      const byDept = groupBy(data, r=> r.department||'–');
+      const depts = Object.keys(byDept).sort();
+      const barData = depts.map(k=> byDept[k].filter(r=>r.metric==='Revenue').reduce((a,b)=>a+fx(b.value,b.unit),0));
+      const deptCfg = {type:'bar', data:{labels:depts, datasets:[{label:'Revenue', data:barData}]} , options:{indexAxis:'y', responsive:true, maintainAspectRatio:false, scales:{x:{ticks:{callback:v=>fmt.format(v)}}}}};
+      const deptCtx = document.getElementById('byDept').getContext('2d');
+      if(deptChart) deptChart.destroy();
+      deptChart = new Chart(deptCtx, deptCfg);
+    }
+
+    // --- Loaders ---
+    el('file').addEventListener('change', async (e)=>{
+      const file = e.target.files[0]; if(!file) return;
+      const text = await file.text();
+      RAW = parseCSV(text);
+      initFilters();
+      refresh();
+    });
+
+    el('loadSample').addEventListener('click', ()=>{
+      const sample = `date,department,metric,value,target,unit\n`
+      + `2025-07-01,Assembly B-DOHC,Revenue,560000000,520000000,UZS\n`
+      + `2025-07-01,Assembly B-DOHC,Opex,220000000,240000000,UZS\n`
+      + `2025-07-01,Assembly B-DOHC,Salary,90000000,95000000,UZS\n`
+      + `2025-07-01,Assembly CSS,Revenue,410000000,380000000,UZS\n`
+      + `2025-07-01,Assembly CSS,Opex,180000000,175000000,UZS\n`
+      + `2025-07-01,Assembly CSS,Salary,76000000,78000000,UZS\n`
+      + `2025-08-01,Assembly B-DOHC,Revenue,590000000,540000000,UZS\n`
+      + `2025-08-01,Assembly B-DOHC,Opex,210000000,235000000,UZS\n`
+      + `2025-08-01,Assembly B-DOHC,Salary,91000000,95000000,UZS\n`
+      + `2025-08-01,Assembly CSS,Revenue,430000000,400000000,UZS\n`
+      + `2025-08-01,Assembly CSS,Opex,182000000,175000000,UZS\n`
+      + `2025-08-01,Assembly CSS,Salary,77000000,78000000,UZS\n`
+      + `2025-08-01,Foundry,Revenue,320000000,300000000,UZS\n`
+      + `2025-08-01,Foundry,Opex,160000000,170000000,UZS\n`
+      + `2025-08-01,Foundry,Salary,65000000,66000000,UZS\n`
+      + `2025-09-01,Assembly B-DOHC,Revenue,605000000,560000000,UZS\n`
+      + `2025-09-01,Assembly B-DOHC,Opex,215000000,235000000,UZS\n`
+      + `2025-09-01,Assembly B-DOHC,Salary,92000000,95000000,UZS`;
+      RAW = parseCSV(sample);
+      initFilters();
+      refresh();
+    });
+
+    el('ccy').addEventListener('change', refresh);
+    el('dept').addEventListener('change', refresh);
+    el('period').addEventListener('change', refresh);
+
+    el('download').addEventListener('click', ()=>{
+      const dept = el('dept').value; const period = el('period').value;
+      const rows = RAW.filter(r => (dept==='ALL' || r.department===dept) && inPeriod(r.date, period));
+      const blob = new Blob([toCSV(rows)], {type:'text/csv'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href=url; a.download=`umpt_${dept}_${period}.csv`; a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    function initFilters(){
+      const depts = Array.from(new Set(RAW.map(r=>r.department))).filter(Boolean).sort();
+      const sel = el('dept'); sel.innerHTML = '<option value="ALL">All</option>' + depts.map(d=>`<option>${d}</option>`).join('');
+    }
+
+    // Initial sample for quick preview
+    document.addEventListener('DOMContentLoaded', ()=> el('loadSample').click());
+  </script>
+</body>
+</html>
